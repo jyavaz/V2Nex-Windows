@@ -1,0 +1,58 @@
+name: Build Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: Unzip source
+        shell: pwsh
+        run: if (Test-Path V2Nex-Windows.zip) { Expand-Archive V2Nex-Windows.zip -DestinationPath . -Force }
+      - uses: actions/setup-python@v5.3.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5.3.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Build
+        shell: pwsh
+        run: |
+          $v = "1.14.9"
+          Invoke-WebRequest "https://github.com/SagerNet/sing-box/releases/download/v$v/sing-box-$v-windows-amd64-legacy-windows-7.zip" -OutFile sb.zip
+          Expand-Archive sb.zip sb
+          Copy-Item "sb/sing-box-$v-windows-amd64-legacy-windows-7/*" . -Recurse -Exclude LICENSE
+          Invoke-WebRequest "https://github.com/XTLS/Xray-core/releases/download/v26.7.28/Xray-win7-64.zip" -OutFile xr.zip
+          Expand-Archive xr.zip xr
+          Copy-Item xr/xray.exe .
+          foreach ($r in @(@("sing-geoip","geoip-ir"), @("sing-geosite","geosite-category-ir"))) {
+            Invoke-WebRequest "https://raw.githubusercontent.com/SagerNet/$($r[0])/rule-set/$($r[1]).srs" -OutFile "$($r[1]).srs"
+          }
+          $info = .\sing-box.exe version | Out-String
+          if ($info -notmatch "with_openvpn") { throw "sing-box build has no OpenVPN support" }
+          $env:GOTOOLCHAIN = "auto"
+          $env:CGO_ENABLED = "0"
+          go install github.com/anton-vinogradov/wireproxy-awg/v3/cmd/wireproxy@v3.1.0
+          if ($LASTEXITCODE) { throw "wireproxy build failed" }
+          Copy-Item "$(go env GOPATH)\bin\wireproxy.exe" .
+          pip install pyinstaller==6.11.1 pyyaml==6.0.2 pillow==11.0.0 qrcode==8.0
+          @{repo="${{ github.repository }}"; tag="v1.${{ github.run_number }}"} | ConvertTo-Json | Set-Content build.json -Encoding ascii
+          $extra = Get-ChildItem *.dll | ForEach-Object { "--add-binary=$($_.Name);." }
+          pyinstaller --onedir --noconsole --noconfirm --name V2Nex --icon icon.png --add-binary "build.json;." --add-data "lang;lang" --add-data "geoip-ir.srs;." --add-data "geosite-category-ir.srs;." --add-binary "sing-box.exe;." --add-binary "xray.exe;." --add-binary "wireproxy.exe;." $extra v2nex.py
+          if ($LASTEXITCODE) { throw "pyinstaller failed" }
+          python -c "from PIL import Image; Image.open('icon.png').save('icon.ico')"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DVersion=1.${{ github.run_number }}" installer.iss
+          if ($LASTEXITCODE) { throw "installer failed" }
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (Get-FileHash dist/V2Nex-Setup.exe -Algorithm SHA256).Hash + "  V2Nex-Setup.exe" | Set-Content SHA256SUMS
+          gh release create "v1.${{ github.run_number }}" dist/V2Nex-Setup.exe SHA256SUMS --title "V2Nex Windows 1.${{ github.run_number }}" --notes "نسخه‌ی ویندوز"
