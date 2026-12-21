@@ -43,10 +43,16 @@ jobs:
           pip install pyinstaller==6.11.1 pyyaml==6.0.2 pillow==11.0.0 qrcode==8.0
           @{repo="${{ github.repository }}"; tag="v1.${{ github.run_number }}"} | ConvertTo-Json | Set-Content build.json -Encoding ascii
           $extra = Get-ChildItem *.dll | ForEach-Object { "--add-binary=$($_.Name);." }
-          pyinstaller --onefile --noconsole --name V2Nex --icon icon.png --add-binary "build.json;." --add-data "lang;lang" --add-data "geoip-ir.srs;." --add-data "geosite-category-ir.srs;." --add-binary "sing-box.exe;." --add-binary "xray.exe;." --add-binary "wireproxy.exe;." $extra v2nex.py
+          pyinstaller --onedir --noconsole --noconfirm --name V2Nex --icon icon.png --add-binary "build.json;." --add-data "lang;lang" --add-data "geoip-ir.srs;." --add-data "geosite-category-ir.srs;." --add-binary "sing-box.exe;." --add-binary "xray.exe;." --add-binary "wireproxy.exe;." $extra v2nex.py
+          if ($LASTEXITCODE) { throw "pyinstaller failed" }
+          python -c "from PIL import Image; Image.open('icon.png').save('icon.ico')"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DVersion=1.${{ github.run_number }}" installer.iss
+          if ($LASTEXITCODE) { throw "installer failed" }
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (Get-FileHash dist/V2Nex.exe -Algorithm SHA256).Hash + "  V2Nex.exe" | Set-Content SHA256SUMS
-          gh release create "v1.${{ github.run_number }}" dist/V2Nex.exe SHA256SUMS --title "V2Nex Windows 1.${{ github.run_number }}" --notes "نسخه‌ی ویندوز"
+          (Get-FileHash dist/V2Nex-Setup.exe -Algorithm SHA256).Hash + "  V2Nex-Setup.exe" | Set-Content SHA256SUMS
+          gh release create "v1.${{ github.run_number }}" dist/V2Nex-Setup.exe SHA256SUMS --title "V2Nex Windows 1.${{ github.run_number }}" --notes "نسخه‌ی ویندوز"
