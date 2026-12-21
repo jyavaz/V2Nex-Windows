@@ -1,0 +1,16 @@
+{
+  "message": {
+    "id": "none",
+    "title": "",
+    "text": "",
+    "level": "info",
+    "url": ""
+  },
+  "min_version": 0,
+  "dns": [
+    { "name": "Shecan", "ip": "178.22.122.100" },
+    { "name": "Electro", "ip": "78.157.42.100" }
+  ],
+  "direct_domains": [],
+  "test_url": "https://www.gstatic.com/generate_204"
+}
